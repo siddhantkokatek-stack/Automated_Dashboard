@@ -1,0 +1,209 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>JSON Dashboard with Arithmetic Operations</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #f9f9f9; color: #333; }
+    .dark-mode { background: #222; color: #f9f9f9; }
+    .container { max-width: 1200px; margin: auto; }
+    .controls { margin-bottom: 20px; }
+    .kpi-cards { display: flex; gap: 15px; margin-bottom: 20px; }
+    .card { flex: 1; padding: 15px; border-radius: 10px; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+    .dark-mode .card { background: #333; }
+    .charts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+    .chart { background: #fff; border-radius: 10px; padding: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+    .dark-mode .chart { background: #333; }
+    #map { height: 400px; }
+    #summary { margin-top: 30px; padding: 20px; border-radius: 10px; background: #fff; }
+    .dark-mode #summary { background: #333; }
+    button { margin-right: 10px; padding: 8px 12px; border: none; border-radius: 5px; cursor: pointer; }
+    .btn { background: #007bff; color: #fff; }
+    .btn:hover { background: #0056b3; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>JSON Dashboard with Arithmetic Operations</h2>
+    <div class="controls">
+      <input type="file" id="jsonFile" accept=".json">
+      <button class="btn" onclick="toggleTheme()">Toggle Theme</button>
+      <button class="btn" onclick="downloadDashboard()">Download PNG</button>
+      <button class="btn" onclick="clearDashboard()">Clear Dashboard</button>
+      <br><br>
+      <label>Select Column:</label>
+      <select id="columnSelect"></select>
+      <label>Operation:</label>
+      <select id="operationSelect">
+        <option value="add">Addition (+)</option>
+        <option value="subtract">Subtraction (-)</option>
+        <option value="multiply">Multiplication (×)</option>
+        <option value="divide">Division (÷)</option>
+      </select>
+      <input type="number" id="operationValue" placeholder="Enter number">
+      <button class="btn" onclick="applyOperation()">Apply</button>
+    </div>
+
+    <div class="kpi-cards" id="kpis"></div>
+
+    <div class="charts">
+      <div id="lineChart" class="chart"></div>
+      <div id="barChart" class="chart"></div>
+      <div id="pieChart" class="chart"></div>
+      <div id="scatterChart" class="chart"></div>
+      <div id="boxPlot" class="chart"></div>
+      <div id="map" class="chart"></div>
+    </div>
+
+    <div id="summary"><h3>Summary</h3><p id="summaryText"></p></div>
+  </div>
+
+<script>
+let originalData = [];
+let processedData = [];
+
+document.getElementById('jsonFile').addEventListener('change', handleFile);
+
+function handleFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      originalData = JSON.parse(e.target.result);
+      processedData = [...originalData];
+      populateColumns();
+      renderDashboard(processedData);
+    } catch (err) {
+      alert("Invalid JSON file!");
+    }
+  };
+  reader.readAsText(file);
+}
+
+function populateColumns() {
+  const select = document.getElementById('columnSelect');
+  select.innerHTML = "";
+  if (originalData.length === 0) return;
+  Object.keys(originalData[0]).forEach(col => {
+    const opt = document.createElement("option");
+    opt.value = col;
+    opt.textContent = col;
+    select.appendChild(opt);
+  });
+}
+
+function applyOperation() {
+  const col = document.getElementById('columnSelect').value;
+  const op = document.getElementById('operationSelect').value;
+  const val = parseFloat(document.getElementById('operationValue').value);
+  if (isNaN(val)) { alert("Enter a valid number"); return; }
+
+  processedData = originalData.map(row => {
+    let newRow = { ...row };
+    let num = parseFloat(row[col]);
+    if (!isNaN(num)) {
+      switch(op) {
+        case "add": newRow[col] = num + val; break;
+        case "subtract": newRow[col] = num - val; break;
+        case "multiply": newRow[col] = num * val; break;
+        case "divide": newRow[col] = val !== 0 ? num / val : num; break;
+      }
+    }
+    return newRow;
+  });
+
+  renderDashboard(processedData);
+}
+
+function renderDashboard(data) {
+  if (data.length === 0) return;
+  renderKPIs(data);
+  renderCharts(data);
+  renderSummary(data);
+}
+
+function renderKPIs(data) {
+  const container = document.getElementById('kpis');
+  container.innerHTML = "";
+  const numericCols = Object.keys(data[0]).filter(col => !isNaN(parseFloat(data[0][col])));
+  numericCols.forEach(col => {
+    let values = data.map(r => parseFloat(r[col])).filter(v => !isNaN(v));
+    if (values.length === 0) return;
+    const avg = (values.reduce((a,b)=>a+b,0)/values.length).toFixed(2);
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h4>${col}</h4><p>Avg: ${avg}</p><p>Min: ${Math.min(...values)}</p><p>Max: ${Math.max(...values)}</p>`;
+    container.appendChild(card);
+  });
+}
+
+function renderCharts(data) {
+  const keys = Object.keys(data[0]);
+  const numericCols = keys.filter(col => !isNaN(parseFloat(data[0][col])));
+  const categoricalCols = keys.filter(col => isNaN(parseFloat(data[0][col])));
+
+  if (numericCols.length >= 1) {
+    Plotly.newPlot("lineChart", [{y: data.map(r=>r[numericCols[0]]), type:"scatter"}], {title:"Line Chart"});
+    Plotly.newPlot("barChart", [{x: data.map((_,i)=>i), y: data.map(r=>r[numericCols[0]]), type:"bar"}], {title:"Bar Chart"});
+    Plotly.newPlot("boxPlot", [{y: data.map(r=>r[numericCols[0]]), type:"box"}], {title:"Box Plot"});
+  }
+  if (numericCols.length >= 2) {
+    Plotly.newPlot("scatterChart", [{x: data.map(r=>r[numericCols[0]]), y: data.map(r=>r[numericCols[1]]), mode:"markers", type:"scatter"}], {title:"Scatter Plot"});
+  }
+  if (categoricalCols.length >= 1 && numericCols.length >= 1) {
+    const groups = {};
+    data.forEach(r => {
+      const key = r[categoricalCols[0]];
+      groups[key] = (groups[key] || 0) + (parseFloat(r[numericCols[0]]) || 0);
+    });
+    Plotly.newPlot("pieChart", [{labels: Object.keys(groups), values: Object.values(groups), type:"pie"}], {title:"Pie Chart"});
+  }
+
+  if (keys.includes("lat") && keys.includes("lon")) {
+    Plotly.newPlot("map", [{
+      type:"scattergeo", mode:"markers",
+      lat: data.map(r=>r.lat), lon: data.map(r=>r.lon),
+      text: data.map(r=>JSON.stringify(r)), marker:{size:8}
+    }], {geo:{scope:"world"}, title:"Map"});
+  } else if (keys.includes("country")) {
+    Plotly.newPlot("map", [{
+      type:"choropleth", locationmode:"country names",
+      locations:data.map(r=>r.country),
+      z: data.map(r=>parseFloat(r[numericCols[0]])||0)
+    }], {geo:{scope:"world"}, title:"Map"});
+  }
+}
+
+function renderSummary(data) {
+  const text = document.getElementById('summaryText');
+  text.innerHTML = "Rows: " + data.length + "<br>Columns: " + Object.keys(data[0]).join(", ");
+}
+
+function toggleTheme() {
+  document.body.classList.toggle("dark-mode");
+}
+
+function downloadDashboard() {
+  html2canvas(document.body).then(canvas => {
+    const link = document.createElement("a");
+    link.download = "dashboard.png";
+    link.href = canvas.toDataURL();
+    link.click();
+  });
+}
+
+function clearDashboard() {
+  document.getElementById('kpis').innerHTML = "";
+  ['lineChart','barChart','pieChart','scatterChart','boxPlot','map'].forEach(id=>{
+    document.getElementById(id).innerHTML="";
+  });
+  document.getElementById('summaryText').innerHTML="";
+  originalData = []; processedData = [];
+}
+</script>
+</body>
+</html>
